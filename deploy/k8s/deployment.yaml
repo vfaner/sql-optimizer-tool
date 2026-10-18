@@ -1,0 +1,91 @@
+# 重要：MuOpt 使用内嵌 H2 文件库保存配置，同一时刻只允许一个写进程。
+# 因此 replicas 固定为 1、更新策略必须为 Recreate（不能滚动更新，
+# 否则新旧 Pod 会同时挂载同一个 PVC）。如需多副本，需先改为外部数据库。
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: muopt
+  namespace: muopt
+  labels:
+    app.kubernetes.io/name: muopt
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: muopt
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: muopt
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        # 让挂载的 PVC / emptyDir 组权限适配非 root 用户
+        fsGroup: 10001
+      containers:
+        - name: muopt
+          # 推送到镜像仓库后改成实际地址，例如 registry.example.com/muopt:1.1.1
+          image: muopt:1.1.1
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            - name: TZ
+              value: Asia/Shanghai
+            - name: APP_DATA_DIR
+              value: /app/data
+            - name: SERVER_ADDRESS
+              value: 0.0.0.0
+            - name: APP_CRYPTO_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: muopt-secret
+                  key: APP_CRYPTO_PASSWORD
+            - name: APP_CRYPTO_SALT
+              valueFrom:
+                secretKeyRef:
+                  name: muopt-secret
+                  key: APP_CRYPTO_SALT
+            - name: JAVA_OPTS
+              value: "-XX:MaxRAMPercentage=75 -Dfile.encoding=UTF-8"
+          volumeMounts:
+            - name: data
+              mountPath: /app/data
+            - name: logs
+              mountPath: /app/logs
+          # 登录页是公开静态页，应用未就绪时返回非 200
+          readinessProbe:
+            httpGet:
+              path: /login.html
+              port: http
+            initialDelaySeconds: 15
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /login.html
+              port: http
+            initialDelaySeconds: 60
+            periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 200m
+              memory: 512Mi
+            limits:
+              cpu: "2"
+              memory: 2Gi
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: muopt-data
+        # 日志不落 PVC：Pod 重建即清空，需要长期保留请改成 PVC 或接入日志采集
+        - name: logs
+          emptyDir: {}

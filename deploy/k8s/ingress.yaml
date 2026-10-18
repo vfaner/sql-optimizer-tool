@@ -1,0 +1,33 @@
+# 示例 Ingress：按实际域名、IngressClass 与 TLS 证书调整后再启用。
+#
+# 注意：应用内「在线自更新」只允许 Host 为回环地址的请求（防 DNS rebinding），
+# 经 Ingress 访问时该功能会返回 403。容器化部署请通过更新镜像来升级，
+# 不要依赖应用内自更新。
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: muopt
+  namespace: muopt
+  labels:
+    app.kubernetes.io/name: muopt
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-body-size: "20m"
+    # 若开启网关侧认证，可在此追加 auth-url / auth-secret 等注解
+spec:
+  ingressClassName: nginx
+  rules:
+    - host: muopt.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: muopt
+                port:
+                  name: http
+  # 启用 HTTPS 时取消注释，并提前创建对应 TLS Secret
+  # tls:
+  #   - hosts:
+  #       - muopt.example.com
+  #     secretName: muopt-tls

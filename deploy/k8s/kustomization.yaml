@@ -1,0 +1,11 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: muopt
+resources:
+  - namespace.yaml
+  - pvc.yaml
+  - deployment.yaml
+  - service.yaml
+  - ingress.yaml
+  # Secret 含有真实口令，需先按 secret.example.yaml 创建，不纳入本清单：
+  #   kubectl apply -f deploy/k8s/secret.yaml

@@ -8,3 +8,6 @@ drivers/*.jar
 # 运行期数据（H2 配置库）与系统文件
 data/
 .DS_Store
+
+# K8s Secret 含真实口令，只提交示例文件
+deploy/k8s/secret.yaml

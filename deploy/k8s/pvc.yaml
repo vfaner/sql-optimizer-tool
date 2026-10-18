@@ -1,0 +1,16 @@
+# 配置库（H2 文件库）持久卷：务必保留，删除会丢失所有账号、数据源与 AI 配置。
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: muopt-data
+  namespace: muopt
+  labels:
+    app.kubernetes.io/name: muopt
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 5Gi
+  # 按集群实际情况指定 StorageClass；留空则使用默认 StorageClass
+  # storageClassName: standard

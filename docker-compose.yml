@@ -1,0 +1,44 @@
+# ══════════════════════════════════════════════════════════════════
+# MuOpt 沐优 —— Docker Compose 单机部署
+#
+#   docker compose up -d --build      # 构建并启动
+#   docker compose logs -f            # 查看日志
+#   docker compose down               # 停止（数据仍在命名卷中）
+#
+# 数据保存在命名卷 muopt-data，日志在 muopt-logs；升级时重新
+# build + up 即可，务必保持 APP_CRYPTO_PASSWORD / SALT 不变。
+# ══════════════════════════════════════════════════════════════════
+services:
+  muopt:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: muopt:1.1.1
+    container_name: muopt
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      TZ: Asia/Shanghai
+      # 生产环境务必替换为强随机口令；已加密的数据源密码 / AI Key 依赖它，
+      # 上线后不可随意变更，否则历史配置将无法解密。
+      APP_CRYPTO_PASSWORD: "${APP_CRYPTO_PASSWORD:-sql-optimizer-default-key-change-me}"
+      APP_CRYPTO_SALT: "${APP_CRYPTO_SALT:-7d2f91a4c6b80e3f}"
+      # 按需覆盖扫描优化 AI 参数（默认 8 并发 / 120s 总时限 / 45s 单请求）
+      # APP_AI_SCAN_CONCURRENCY: "8"
+      # APP_AI_SCAN_TIMEOUT: "120"
+      # APP_AI_SCAN_PER_REQUEST_TIMEOUT: "45"
+      # 内网访问 AI 需要代理时：APP_AI_PROXY: "http://host.docker.internal:7890"
+    volumes:
+      - muopt-data:/app/data
+      - muopt-logs:/app/logs
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/login.html"]
+      interval: 30s
+      timeout: 5s
+      start_period: 60s
+      retries: 3
+
+volumes:
+  muopt-data:
+  muopt-logs:

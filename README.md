@@ -2,11 +2,36 @@
 
 **中文** | [English](readme_en.md)
 
+[![Gitee Star](https://gitee.com/super_rgh/muopt/badge/star.svg?theme=dark)](https://gitee.com/super_rgh/muopt/stargazers)
+[![Gitee Fork](https://gitee.com/super_rgh/muopt/badge/fork.svg?theme=dark)](https://gitee.com/super_rgh/muopt/members)
+[![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
+[![JDK](https://img.shields.io/badge/JDK-17%2B-blue.svg)](https://adoptium.net/)
+[![Version](https://img.shields.io/badge/version-1.1.1-orange.svg)](https://gitee.com/super_rgh/muopt/releases)
+
+> **一个能带进内网的 SQL 优化 + 信创转换瑞士军刀**
+>
+> 智能索引建议 · 执行计划三视图 · 18 种方言转换 · 单 jar / Docker / Kubernetes 部署 · 开源免费（MIT）
+
 > 🎬 **项目演示视频（Bilibili）**：[内网信创迁移神器！MuOpt 沐优：SQL 智能优化 + 18 种国产数据库方言转换，单个 Jar 包开箱即用！](https://www.bilibili.com/video/BV1vVYm6yEhf)
 >
 > <a href="https://www.bilibili.com/video/BV1vVYm6yEhf"><img src="docs/muopt.png" alt="MuOpt 沐优演示视频" width="760"></a>
 
-## 💡 开发背景
+## 📌 目录
+
+- [为什么做 MuOpt](#-为什么做-muopt)
+- [核心功能](#-核心功能)
+- [界面预览](#-界面预览)
+- [快速开始](#-快速开始)
+- [部署方式](#-部署方式)
+- [技术栈](#-技术栈)
+- [支持的数据库](#-支持的数据库)
+- [项目结构](#-项目结构)
+- [文档与版本](#-文档与版本)
+- [注意事项](#-注意事项)
+- [参与贡献](#-参与贡献)
+- [联系与支持](#-联系与支持)
+
+## 💡 为什么做 MuOpt
 
 随着信创改造在政企行业的全面铺开，大量存量业务系统需要从 MySQL / Oracle 迁移到达梦、人大金仓、GaussDB 等国产数据库，同时日常开发中的慢 SQL 也缺乏一个不依赖具体 IDE、开箱即用的排查工具：
 
@@ -16,62 +41,157 @@
 
 MuOpt（沐优）就是为解决这三件事而生：**给开发一个能带进内网的 SQL 优化 + 信创转换瑞士军刀**。
 
-## 📖 项目介绍
+## ✨ 核心功能
 
-MuOpt 是一个基于 Spring Boot 3 的 Web SQL 优化与信创转换助手，单文件 muopt.jar 部署、浏览器即用，无需安装任何客户端。
+| 能力 | 说明 |
+|------|------|
+| 🎯 **智能索引建议** | 基于 JSqlParser 解析 AST，从 WHERE 等值/范围条件、JOIN ON、ORDER BY、GROUP BY 中提取候选列，生成合理的（组合）索引；建议区分**橙色（待创建）/ 灰色（已存在）**，连接数据源后自动核实 |
+| ✏️ **手工优化** | 粘贴单条 SQL 即时分析，AI 深度改写失败/超时自动降级本地规则改写 |
+| 🔍 **扫描优化** | 扫描项目目录，提取 MyBatis XML、Java 字符串、注解 SQL（`@Select`/`@Insert`/`@Update`/`@Delete`），逐条分析并支持一键原地替换（自动 `.bak` 备份） |
+| 🔄 **SQL 信创转换** | 手工/批量两种模式，规则引擎毫秒级完成 18 种数据库方言转换（函数、类型、分页、自增、日期格式串），可叠加 AI 方言润色做二次把关；扫描转换支持整个项目一键改造写回 |
+| 🤖 **AI 深度优化**（可选） | 支持配置多个 AI 模型（百炼 / DeepSeek / OpenAI / Anthropic 及各类 OpenAI 兼容网关），同一时刻启用一个，可关闭推理模型的思考链防止长 SQL 被截断 |
+| 🔗 **数据源配置**（可选） | 十余种数据库驱动内置，连接后可做索引存在性检测、冗余索引检测（DROP 建议）、大小表驱动判断 |
+| 📊 **SQL 执行计划** | 连接数据源后执行 EXPLAIN，提供**表格 / 树形 / 图形**三种视图（类 DBeaver），按操作类型着色（全表扫描红、索引绿、JOIN 紫），并给出成本评估 |
+| 🔐 **账号体系** | 登录鉴权（连续失败 5 次锁定 30 分钟，同 IP 失败次数上限），个人中心自助改密，多用户使用互不影响 |
 
-**核心能力一览：**
+## 🖼️ 界面预览
 
-- 🎯 **智能索引建议**：基于 JSqlParser 解析 AST，从 WHERE 等值/范围条件、JOIN ON、ORDER BY、GROUP BY 中提取候选列，生成合理的（组合）索引；建议区分**橙色（待创建）/ 灰色（已存在）**，连接数据源后自动核实
-- ✏️ **手工优化**：粘贴单条 SQL 即时分析，AI 深度改写失败/超时自动降级本地规则改写
-- 🔍 **扫描优化**：扫描项目目录，提取 MyBatis XML、Java 字符串、注解 SQL（`@Select`/`@Insert`/`@Update`/`@Delete`），逐条分析并支持一键原地替换（自动 `.bak` 备份）
-- 🔄 **SQL 信创转换**：手工/批量两种模式，规则引擎毫秒级完成 18 种数据库方言转换（函数、类型、分页、自增、日期格式串），可叠加 AI 方言润色做二次把关；扫描转换支持整个项目一键改造写回
-- 🤖 **AI 深度优化**（可选）：支持配置多个 AI 模型（百炼 / DeepSeek / OpenAI / Anthropic 及各类 OpenAI 兼容网关），同一时刻启用一个，可关闭推理模型的思考链防止长 SQL 被截断
-- 🔗 **数据源配置**（可选）：十余种数据库驱动内置，连接后可做索引存在性检测、冗余索引检测（DROP 建议）、大小表驱动判断
-- 📊 **SQL 执行计划**：连接数据源后执行 EXPLAIN，提供**表格 / 树形 / 图形**三种视图（类 DBeaver），按操作类型着色（全表扫描红、索引绿、JOIN 紫），并给出成本评估
-- 🔐 **账号体系**：登录鉴权（连续失败 5 次锁定 30 分钟）、个人中心自助改密，多用户使用互不影响
+> 界面为中文；点击图片可查看对应功能说明。
 
-### 🖼️ 功能截图
+| SQL 优化 · 手工 | SQL 优化 · 扫描 |
+|:---:|:---:|
+| <img src="docs/muopt_opt_sd.png" width="560" alt="手工优化：智能索引建议与 AI 深度改写"> | <img src="docs/muopt_opt_zd.png" width="560" alt="扫描优化：项目 SQL 批量分析与 AI 改写"> |
+| **智能索引建议**，橙色待建 / 灰色已有 | **后台任务**，8 路并发 AI 改写，一键写回 |
 
-**登录页**（失败次数过多自动锁定 30 分钟）：
+| SQL 转换 · 手工 | SQL 转换 · 扫描 |
+|:---:|:---:|
+| <img src="docs/muopt_convert_sd.png" width="560" alt="手工转换：单条 SQL 方言转换"> | <img src="docs/muopt_convert_zd.png" width="560" alt="扫描转换：项目批量信创转换"> |
+| 单条 SQL 转换，支持图片 OCR 与 AI 润色 | 整项目批量转换，自动 `.bak` 备份 |
 
-<img src="docs/muopt_login.png" width="480" alt="登录页">
+| 执行计划 | 数据源配置 |
+|:---:|:---:|
+| <img src="docs/muopt_exp.png" width="560" alt="执行计划：表格 / 树形 / 图形三视图"> | <img src="docs/muopt_db.png" width="560" alt="数据源配置：多连接管理"> |
+| 表格 / 树形 / 图形三视图，操作着色 | 多连接互斥启用，密码加密落库 |
 
-**SQL 优化 · 手工优化**（索引建议橙/灰区分，AI 深度改写）：
+| AI 模型配置 | 登录与账号 |
+|:---:|:---:|
+| <img src="docs/muopt_ai.png" width="560" alt="AI 模型配置：多模型与双协议"> | <img src="docs/muopt_login.png" width="360" alt="登录页"> |
+| 多模型互斥启用，支持连通性探测 | 登录失败锁定，个人中心自助改密 |
 
-<img src="docs/muopt_opt_sd.png" width="1180" alt="手工优化">
+## 🚀 快速开始
 
-**SQL 优化 · 扫描优化**（后台任务，8 路并发 AI 改写，可一键写回源文件）：
+### 环境要求
 
-<img src="docs/muopt_opt_zd.png" width="1180" alt="扫描优化">
+| 部署方式 | 依赖 |
+|----------|------|
+| 单 jar | JDK 17+（Windows / macOS / Linux 均可，运行无需联网） |
+| Docker / Docker Compose | Docker 20.10+（Compose 需 v2 插件） |
+| Kubernetes | K8s 1.24+，支持 PVC 的 StorageClass |
 
-**SQL 转换 · 手工转换**（单条 SQL 方言转换，支持图片 OCR 识别与 AI 润色）：
+### 方式一：单 jar（内网最简）
 
-<img src="docs/muopt_convert_sd.png" width="1180" alt="手工转换">
+```bash
+# 1. 编译打包（需 Maven + JDK 17+）
+mvn clean package
 
-**SQL 转换 · 扫描转换**（整个项目批量转换，自动 `.bak` 备份）：
+# 2. 运行（默认端口 8080，仅监听 127.0.0.1）
+java -jar target/muopt.jar
+```
 
-<img src="docs/muopt_convert_zd.png" width="1180" alt="扫描转换">
+访问 <http://localhost:8080>，首次使用请先注册/登录账号。
 
-**数据源配置**（多连接互斥启用，密码加密落库）：
+打包产物为单个可执行 fat jar（约 83MB，内置十余种数据库驱动与前端页面），拷到装有 **JDK 17+** 的内网机器即可直接运行，无需 Maven、无需联网：
 
-<img src="docs/muopt_db.png" width="1180" alt="数据源配置">
+```bash
+java -jar muopt.jar
+# 可选：覆盖端口 / 监听地址 / 配置库加密口令
+java -jar muopt.jar --server.port=8080 --server.address=0.0.0.0
+```
 
-**AI 模型配置**（多模型互斥启用，支持连通性探测）：
+### 方式二：Docker
 
-<img src="docs/muopt_ai.png" width="1180" alt="AI模型配置">
+```bash
+# 在项目根目录构建镜像（多阶段构建，无需本机安装 Maven/JDK）
+docker build -t muopt:1.1.1 .
 
-**SQL 执行计划**（表格 / 树形 / 图形三视图）：
+# 启动；数据与日志使用命名卷持久化
+docker run -d --name muopt \
+  -p 8080:8080 \
+  -v muopt-data:/app/data \
+  -v muopt-logs:/app/logs \
+  -e APP_CRYPTO_PASSWORD='请替换为强随机口令' \
+  -e APP_CRYPTO_SALT='请替换为随机盐值' \
+  --restart unless-stopped \
+  muopt:1.1.1
+```
 
-<img src="docs/muopt_exp.png" width="1180" alt="SQL执行计划">
+访问 <http://localhost:8080>。镜像以非 root 用户（UID 10001）运行，内置 `HEALTHCHECK` 探测 `/login.html`。
 
-**关于我们**（版本对比 GitHub / Gitee release，支持在线自更新）：
+### 方式三：Docker Compose（推荐单机部署）
 
-<img src="docs/muopt_about.png" width="1180" alt="关于我们">
+```bash
+# 可选：先在 .env 或当前 shell 中设置加密口令
+export APP_CRYPTO_PASSWORD='请替换为强随机口令'
+export APP_CRYPTO_SALT='请替换为随机盐值'
 
-**个人中心**（可修改密码）：
+docker compose up -d --build   # 构建并启动
+docker compose logs -f         # 查看日志
+docker compose down            # 停止（数据保留在命名卷中）
+```
 
-<img src="docs/muopt_gerenzhongxin.png" width="1180" alt="个人中心">
+### 方式四：Kubernetes
+
+清单位于 [`deploy/k8s/`](deploy/k8s/)，包含 Namespace、PVC、Deployment、Service 与 Ingress 示例：
+
+```bash
+# 1. 构建并推送镜像（kind/minikube 可用 kind load / minikube image load）
+docker build -t registry.example.com/muopt:1.1.1 .
+docker push registry.example.com/muopt:1.1.1
+
+# 2. 修改 deploy/k8s/deployment.yaml 中的 image，并按需调整 ingress 域名
+# 3. 创建加密口令 Secret
+cp deploy/k8s/secret.example.yaml deploy/k8s/secret.yaml
+# 编辑 secret.yaml 填入真实口令后：
+kubectl apply -f deploy/k8s/secret.yaml
+
+# 4. 部署
+kubectl apply -k deploy/k8s
+kubectl -n muopt get pods,pvc,svc,ingress
+```
+
+> ⚠️ **单副本约束**：MuOpt 使用内嵌 H2 文件库，同一时刻只允许一个写进程。
+> Deployment 固定 `replicas: 1` + `Recreate` 策略，请勿改为多副本或滚动更新。
+> 详细说明（镜像准备、升级、备份恢复、配置项）见 [deploy/k8s/README.md](deploy/k8s/README.md)。
+
+### 数据持久化与备份
+
+| 部署方式 | 数据位置 | 备份方式 |
+|----------|----------|----------|
+| 单 jar | 运行目录下 `./data`（H2 文件库）、`./logs` | 整目录拷贝 |
+| Docker / Compose | 命名卷 `muopt-data`、`muopt-logs` | `docker run --rm -v muopt-data:/data -v "$PWD":/backup alpine tar czf /backup/muopt-data-$(date +%F).tar.gz -C /data .` |
+| Kubernetes | PVC `muopt-data` 的 `/app/data` | `kubectl -n muopt exec deploy/muopt -- tar czf - -C /app/data . > muopt-data-$(date +%F).tar.gz` |
+
+**`./data` / PVC 中保存了全部账号、数据源与 AI 配置，切勿删除；升级前请先备份。**
+
+### 常用环境变量
+
+| 变量 | 默认值 | 说明 |
+|------|--------|------|
+| `APP_DATA_DIR` | `./data`（容器内 `/app/data`） | 配置库目录，建议使用绝对路径/持久卷 |
+| `APP_CRYPTO_PASSWORD` | 内置默认值 | 配置加密口令，**生产必须覆盖且部署后不可随意变更** |
+| `APP_CRYPTO_SALT` | 内置默认值 | 配置加密盐值，同上 |
+| `SERVER_ADDRESS` / `--server.address` | `127.0.0.1`（容器镜像内 `0.0.0.0`） | 监听地址 |
+| `SERVER_PORT` / `--server.port` | `8080` | 服务端口 |
+| `APP_AI_SCAN_CONCURRENCY` | `8` | 扫描优化 AI 并发度 |
+| `APP_AI_SCAN_TIMEOUT` | `120` | 扫描优化 AI 总时限（秒） |
+| `APP_AI_SCAN_PER_REQUEST_TIMEOUT` | `45` | 单次 AI 请求超时（秒） |
+| `APP_AI_PROXY` / `HTTPS_PROXY` | 空 | 访问 AI 端点的 HTTP 代理 |
+
+### 配置 AI（可选）
+
+在左侧「AI 模型配置」页新增：选择协议（OpenAI 兼容 / Anthropic），填写 Base URL、模型名与 API Key，先「测试连通性」再保存，最后打开启用开关。多个模型只能启用一个，切换会自动停用其他。任何 OpenAI 兼容的内网网关 / 自建推理服务均可接入。
+
+不启用任何模型也可正常使用索引分析与规则改写（仅 AI 深度改写不可用）。
 
 ## 🛠️ 技术栈
 
@@ -83,41 +203,8 @@ MuOpt 是一个基于 Spring Boot 3 的 Web SQL 优化与信创转换助手，�
 | AI 接口 | OpenAI 兼容协议（百炼 / DeepSeek / OpenAI / 内网网关）+ Anthropic Messages 协议 |
 | 数据库驱动 | MySQL、PostgreSQL、Oracle、SQL Server、DB2、达梦 DM8、openGauss、人大金仓、OceanBase、瀚高、崖山等（均已内置，见下） |
 | 构建与运行 | Maven, JDK 17+ |
-
-## 🚀 部署步骤
-
-```bash
-cd muopt
-
-# 1. 编译打包（需 Maven + JDK 17+）
-mvn clean package
-
-# 2. 运行（默认端口 8080）
-java -jar target/muopt.jar
-```
-
-访问：http://localhost:8080 ，首次使用请先注册/登录账号。
-
-打包产物为单个可执行 fat jar（约 70MB，内置十余种数据库驱动与前端页面），拷到装有 **JDK 17+** 的内网机器即可直接运行，无需 Maven、无需联网：
-
-```bash
-java -jar muopt.jar
-# 可选：覆盖端口 / 监听地址 / 配置库加密口令
-java -jar muopt.jar --server.port=8080 --server.address=0.0.0.0
-```
-
-部署时注意：
-
-- 数据库与 AI 配置保存在运行目录下的 `./data`（H2 文件库），日志在 `./logs/`，注意这两个目录的持久化与备份；**不要删除 `./data`，否则所有配置丢失**。固定从同一工作目录启动，或用环境变量 `APP_DATA_DIR` 指到绝对路径（如 `APP_DATA_DIR=/var/muopt/data`）；
-- 默认只监听 `127.0.0.1`，局域网访问需加 `--server.address=0.0.0.0` 并自行在网关加鉴权；
-- 常用数据库驱动均已内置（见下表）；GBase 8a 等无公共仓库坐标的数据库在页面上填官网驱动 jar 路径，任意其他 JDBC 库用「自定义」类型接入；
-- AI 调用从运行机器直接访问所配置的 Base URL，请确保内网到该地址的网络可达。
-
-### 配置 AI（可选）
-
-在左侧「AI 模型配置」页新增：选择协议（OpenAI 兼容 / Anthropic），填写 Base URL、模型名与 API Key，先「测试连通性」再保存，最后打开启用开关。多个模型只能启用一个，切换会自动停用其他。任何 OpenAI 兼容的内网网关 / 自建推理服务均可接入。
-
-不启用任何模型也可正常使用索引分析与规则改写（仅 AI 深度改写不可用）。
+| 部署 | 单 jar / Docker / Docker Compose / Kubernetes |
+| 测试 | JUnit 5 + Mockito（`mvn test`，45 个单元测试） |
 
 ## 📊 支持的数据库
 
@@ -149,6 +236,36 @@ java -jar muopt.jar --server.port=8080 --server.address=0.0.0.0
 
 内置驱动全部来自 Maven 中央仓库并打进 fat jar，开箱即用。无公共坐标的库按以下策略处理：TiDB / GaussDB 直接用兼容协议内置驱动；Vastbase / Oscar 默认 PG 兼容驱动、可填官网 jar 切换原厂驱动；GBase 8a 填官网 jar；其余任意 JDBC 库走「自定义」类型。驱动版本与现场不匹配时，在数据源上填新版驱动 jar 路径即可覆盖，无需重新打包。
 
+## 📁 项目结构
+
+```text
+muopt/
+├── src/main/java/com/qqmu/muopt/
+│   ├── config/          # 登录网关、全局异常处理、旧库迁移、启动信息
+│   ├── controller/      # 优化 / 扫描 / 转换 / 数据源 / AI / 更新等 REST 接口
+│   ├── service/         # 索引分析、方言转换、执行计划、任务管理
+│   │   ├── convert/     # 信创转换扫描与原地替换
+│   │   └── job/         # 通用后台任务框架（进度 / 取消 / 结果保留）
+│   └── util/            # 编码探测、源文件读写、索引 DDL 生成
+├── src/main/resources/
+│   ├── application.yml  # 端口、监听地址、H2 配置库、AI 参数
+│   └── static/          # 纯 HTML 前端（Vue 3 + Element Plus CDN）
+├── src/test/java/       # 45 个单元测试
+├── deploy/k8s/          # Kubernetes 清单与部署说明
+├── Dockerfile           # 多阶段构建（Maven → JRE）
+├── docker-compose.yml   # 单机 Compose 部署
+└── pom.xml
+```
+
+## 📚 文档与版本
+
+- [更新日志](CHANGELOG.md)：v1.0.0 → v1.1.1 的完整版本记录
+- [Kubernetes 部署说明](deploy/k8s/README.md)
+- [贡献指南](CONTRIBUTING.md)
+- 官网：<https://muopt.qqmu.com>
+- GitHub Releases：<https://github.com/vfaner/muopt/releases>
+- Gitee Releases：<https://gitee.com/super_rgh/muopt/releases>
+
 ## 📝 注意事项
 
 1. **账号与安全**：连续登录失败 5 次锁定账号 30 分钟；登录态基于 HttpSession，多浏览器互不影响；个人中心可自助修改密码。默认只监听 `127.0.0.1`，公网/局域网暴露请自行加网关鉴权。
@@ -159,10 +276,21 @@ java -jar muopt.jar --server.port=8080 --server.address=0.0.0.0
 6. **推理模型与思考链**：AI 改写/润色默认关闭推理模型的思考链（`enable_thinking:false` 等），让 Max Tokens 全部留给 SQL 输出，避免长 SQL 被截断或思考过长拖到超时；确需深度思考可在「AI 模型配置」编辑里关闭该开关。
 7. **AI 网络与代理**：连接超时（连不上，常见于内网直连外网受限）与响应超时（模型繁忙、Base URL / 模型名填错，火山方舟须填接入点 ID `ep-xxxx`）提示不同。需要代理出网时设置环境变量 `HTTPS_PROXY`（或 `APP_AI_PROXY`）后重启；本机地址始终直连。
 8. **执行计划安全**：PostgreSQL 系使用 `EXPLAIN`（不含 ANALYZE），不会真实执行写操作。
-9. **写回源文件**：扫描优化/转换的「一键替换」均自动生成 `.bak` 备份；仍建议在版本控制下执行，替换前先浏览 diff。
+9. **写回源文件**：扫描优化/转换的「一键替换」均自动生成 `.bak` 备份；扫描文件按原始编码（UTF-8 / GBK）读写，仍建议在版本控制下执行，替换前先浏览 diff。
 10. **阈值可调**：执行计划成本 ≥10000 判为偏高才给索引建议；预估扫描行数 ≤500 判为小表免建索引（阈值在 `ExplainService` 调整）。
+11. **容器化说明**：容器内应用监听 `0.0.0.0`，对外访问控制交给端口映射 / Ingress；经 Ingress 访问时应用内「在线自更新」不可用（仅允许本机 Host），请通过更新镜像升级。
 
-## 📞 联系方式
+## 🤝 参与贡献
+
+欢迎提交 Issue、PR 或功能建议：
+
+1. Fork 本仓库并新建分支（`feat/xxx`、`fix/xxx`）；
+2. 提交前运行 `mvn test`，确保全部测试通过；
+3. PR 描述中说明背景、改动点与验证方式。
+
+发现安全问题请通过下方联系方式私下反馈，避免直接公开 Issue。
+
+## 📞 联系与支持
 
 使用中遇到问题、想提需求或交流反馈，欢迎随时联系（每一条反馈我们都会认真看）：
 
@@ -175,16 +303,14 @@ java -jar muopt.jar --server.port=8080 --server.address=0.0.0.0
 
 也可以在 GitHub / Gitee 提 Issue：
 
-- GitHub：https://github.com/vfaner/muopt
-- Gitee：https://gitee.com/super_rgh/muopt
-
-## ☕ 打赏支持
-
-如果这个项目对你有帮助，欢迎请作者喝杯咖啡 ❤️（应用内左侧菜单「打赏支持」可切换微信 / 支付宝 / QQ 三种方式）。
+- GitHub：<https://github.com/vfaner/muopt>
+- Gitee：<https://gitee.com/super_rgh/muopt>
 
 ## ⭐ Star 支持
 
 觉得好用的话，欢迎给项目点个 **Star** 支持一下，这是对作者最大的鼓励！
+
+[![Star History Chart](https://api.star-history.com/svg?repos=vfaner/muopt&type=Date)](https://star-history.com/#vfaner/muopt&Date)
 
 ## 📄 许可证
 

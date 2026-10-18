@@ -1,0 +1,16 @@
+# 构建镜像只需要 pom.xml 与 src/，其余全部排除以缩小上下文、加快构建
+.git
+.gitignore
+.idea
+.superpowers
+.DS_Store
+
+target
+data
+logs
+
+docs
+*.md
+
+deploy
+docker-compose.yml
