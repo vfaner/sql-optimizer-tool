@@ -17,7 +17,9 @@ services:
     container_name: muopt
     restart: unless-stopped
     ports:
-      - "8080:8080"
+      # 默认只绑定本机回环：新装实例还是 admin/123456，直接 0.0.0.0 暴露到局域网风险太高。
+      # 需要内网访问时改成 "8080:8080" 或绑定具体网卡地址。
+      - "127.0.0.1:8080:8080"
     environment:
       TZ: Asia/Shanghai
       # 生产环境务必替换为强随机口令；已加密的数据源密码 / AI Key 依赖它，

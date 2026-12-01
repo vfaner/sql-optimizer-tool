@@ -162,7 +162,7 @@ public class LocalRewriteService {
         List<Expression> pushedDown = new ArrayList<>();
         List<Expression> kept = new ArrayList<>();
         for (Expression term : splitAnd(having)) {
-            if (canPushToWhere(term)) {
+            if (canPushToWhere(term, plain)) {
                 pushedDown.add(term);
             } else {
                 kept.add(term);
@@ -181,7 +181,7 @@ public class LocalRewriteService {
         changes.add("HAVING 中的非聚合过滤条件下移到 WHERE，在分组前提前过滤、更容易利用索引");
     }
 
-    private boolean canPushToWhere(Expression term) {
+    private boolean canPushToWhere(Expression term, PlainSelect plain) {
         if (term == null) {
             return false;
         }
@@ -191,7 +191,35 @@ public class LocalRewriteService {
         if (containsSubSelect(term)) {
             return false;
         }
+        // WHERE 不能引用 SELECT 别名（如 SELECT a+1 AS x ... HAVING x > 5），
+        // 下推会产出 Unknown column；含别名的条件必须留在 HAVING
+        if (referencesSelectAlias(term, plain)) {
+            return false;
+        }
         return true;
+    }
+
+    private boolean referencesSelectAlias(Expression term, PlainSelect plain) {
+        Set<String> aliases = new HashSet<>();
+        for (SelectItem<?> item : plain.getSelectItems()) {
+            if (item.getAlias() != null && item.getAlias().getName() != null) {
+                aliases.add(item.getAlias().getName().toLowerCase(java.util.Locale.ROOT));
+            }
+        }
+        if (aliases.isEmpty()) {
+            return false;
+        }
+        boolean[] found = {false};
+        term.accept(new ExpressionVisitorAdapter() {
+            @Override
+            public void visit(Column column) {
+                String name = column.getColumnName();
+                if (name != null && aliases.contains(name.toLowerCase(java.util.Locale.ROOT))) {
+                    found[0] = true;
+                }
+            }
+        });
+        return found[0];
     }
 
     private boolean containsSubSelect(Expression expression) {

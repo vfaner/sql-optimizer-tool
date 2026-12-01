@@ -218,6 +218,13 @@ public class ConvertReplaceService {
         String sourceSql = item.getSourceSql();
         String targetSql = item.getTargetSql();
 
+        // 与按偏移替换走同一套结构安全校验：手工清单里带换行/引号的替换文本
+        // 同样会截断 Java 字符串字面量，不能因为这条路径"没偏移"就放行
+        if (!isSafeReplacement(item)) {
+            outcome.unmatched.add(item);
+            return null;
+        }
+
         int hits = countOccurrences(content, sourceSql);
         if (hits > 0) {
             outcome.matchedItems++;

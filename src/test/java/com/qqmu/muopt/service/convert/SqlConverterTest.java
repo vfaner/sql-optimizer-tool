@@ -1,0 +1,144 @@
+package com.qqmu.muopt.service.convert;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * 方言转换的回归测试，覆盖会产出「转换成功但执行必错」甚至「静默改变语义」的高危路径：
+ * LIMIT/ROWNUM 改写、TEXT 类型映射、日期格式串翻译、AUTO_INCREMENT。
+ */
+class SqlConverterTest {
+
+    private SqlConverter converter;
+
+    @BeforeEach
+    void setUp() {
+        converter = new SqlConverter();
+        converter.init();
+    }
+
+    // ---------- LIMIT / ROWNUM ----------
+
+    @Test
+    void sqlServerKeepsLimitOnUpdateInsteadOfDroppingIt() {
+        String out = converter.convert("UPDATE t SET a = 1 WHERE status = 0 LIMIT 1", "sqlserver");
+        assertTrue(out.contains("LIMIT 1"), out);
+    }
+
+    @Test
+    void sqlServerKeepsLimitOnDeleteInsteadOfDroppingIt() {
+        String out = converter.convert("DELETE FROM t WHERE status = 0 LIMIT 1", "sqlserver");
+        assertTrue(out.contains("LIMIT 1"), out);
+    }
+
+    @Test
+    void sqlServerSelectUsesTop() {
+        String out = converter.convert("SELECT * FROM t LIMIT 10", "sqlserver");
+        assertTrue(out.contains("SELECT TOP 10 *"), out);
+    }
+
+    @Test
+    void oracleOrderByLimitWrapsInSubquery() {
+        String out = converter.convert("SELECT * FROM t ORDER BY id LIMIT 10", "oracle");
+        assertTrue(out.startsWith("SELECT * FROM (SELECT * FROM t ORDER BY id) WHERE ROWNUM <= 10"), out);
+    }
+
+    @Test
+    void oracleOffsetLimitWrapsWithRownumRange() {
+        String out = converter.convert("SELECT * FROM t LIMIT 10 OFFSET 20", "oracle");
+        assertTrue(out.contains("ROWNUM AS rn"), out);
+        assertTrue(out.contains("ROWNUM <= 30"), out);
+        assertTrue(out.contains("WHERE rn > 20"), out);
+    }
+
+    @Test
+    void postgresOffsetLimitUsesStandardSyntax() {
+        String out = converter.convert("SELECT * FROM t LIMIT 10 OFFSET 20", "postgresql");
+        assertTrue(out.contains("OFFSET 20 ROWS FETCH NEXT 10 ROWS ONLY"), out);
+    }
+
+    @Test
+    void postgresCommaLimitUsesStandardSyntax() {
+        String out = converter.convert("SELECT * FROM t LIMIT 20, 10", "postgresql");
+        assertTrue(out.contains("OFFSET 20 ROWS FETCH NEXT 10 ROWS ONLY"), out);
+    }
+
+    @Test
+    void mysqlOffsetLimitIsLeftIntact() {
+        String out = converter.convert("SELECT * FROM t LIMIT 10 OFFSET 20", "mysql");
+        assertTrue(out.contains("LIMIT 10 OFFSET 20"), out);
+    }
+
+    @Test
+    void rownumLessThanIsNotOffByOne() {
+        String out = converter.convert("SELECT * FROM t WHERE ROWNUM < 10", "mysql");
+        assertTrue(out.contains("LIMIT 9"), out);
+    }
+
+    @Test
+    void rownumWithTrailingConditionIsNotHalfRewritten() {
+        String sql = "SELECT * FROM t WHERE ROWNUM <= 10 AND a = 1";
+        String out = converter.convert(sql, "mysql");
+        assertTrue(out.contains("ROWNUM"), out);
+        assertFalse(out.contains("LIMIT 10 AND"), out);
+    }
+
+    @Test
+    void nestedSubqueryLimitIsNotTouched() {
+        String out = converter.convert("SELECT * FROM (SELECT * FROM t LIMIT 5) x", "oracle");
+        assertTrue(out.contains("LIMIT 5"), out);
+    }
+
+    // ---------- 类型映射 ----------
+
+    @Test
+    void postgresTextStaysText() {
+        String out = converter.convert("CREATE TABLE x (id INT, name TEXT)", "postgresql");
+        assertTrue(out.contains("name TEXT"), out);
+        assertFalse(out.contains("CLOB"), out);
+    }
+
+    @Test
+    void db2TextBecomesClob() {
+        String out = converter.convert("CREATE TABLE x (id INT, name TEXT)", "db2");
+        assertTrue(out.contains("name CLOB"), out);
+    }
+
+    // ---------- 日期格式 ----------
+
+    @Test
+    void dateFormatWithNestedArgumentsStillTranslatesPattern() {
+        String out = converter.convert(
+                "SELECT DATE_FORMAT(COALESCE(t, NOW()), '%Y-%m-%d') FROM x", "oracle");
+        assertTrue(out.contains("TO_CHAR(COALESCE(t, SYSDATE), 'YYYY-MM-DD')"), out);
+        assertFalse(out.contains("%Y"), out);
+    }
+
+    @Test
+    void toCharWithNestedArgumentsTranslatesBackToMysqlPattern() {
+        String out = converter.convert(
+                "SELECT TO_CHAR(MAX(t), 'YYYY-MM-DD') FROM x", "mysql");
+        assertTrue(out.contains("DATE_FORMAT(MAX(t), '%Y-%m-%d')"), out);
+    }
+
+    // ---------- AUTO_INCREMENT ----------
+
+    @Test
+    void autoIncrementColumnIsConvertedButTableOptionIsNot() {
+        String out = converter.convert(
+                "CREATE TABLE t (id INT AUTO_INCREMENT) ENGINE=InnoDB AUTO_INCREMENT=100", "dameng");
+        assertTrue(out.contains("id INT IDENTITY(1,1)"), out);
+        assertTrue(out.contains("AUTO_INCREMENT=100"), out);
+        assertFalse(out.contains("IDENTITY(1,1)=100"), out);
+    }
+
+    @Test
+    void postgresAutoIncrementBecomesIdentity() {
+        String out = converter.convert("CREATE TABLE t (id INT AUTO_INCREMENT)", "postgresql");
+        assertTrue(out.contains("GENERATED BY DEFAULT AS IDENTITY"), out);
+        assertFalse(out.contains("AUTO_INCREMENT"), out);
+    }
+}

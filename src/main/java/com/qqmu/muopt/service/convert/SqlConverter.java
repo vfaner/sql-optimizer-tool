@@ -18,13 +18,17 @@ public class SqlConverter {
         // PostgreSQL 家族：GaussDB / openGauss / 瀚高 / 海量 Vastbase 均是 PG 内核，
         // FETCH FIRST / COALESCE / TO_CHAR / CURRENT_TIMESTAMP 与 PG 一致；
         // DB2 同样支持 FETCH FIRST n ROWS ONLY 与 CURRENT_TIMESTAMP，复用无害。
-        DialectConfig pgFamily = createGaussDbConfig();
-        dialectConfigs.put("gaussdb", pgFamily);
+        // GaussDB / openGauss / DB2 支持 CLOB；PostgreSQL 内核库（PG / 瀚高 / Vastbase）
+        // 没有 CLOB 类型，TEXT 必须保持 TEXT，否则 DDL 会报 type "clob" does not exist。
+        DialectConfig gaussFamily = createGaussDbConfig();
+        dialectConfigs.put("gaussdb", gaussFamily);
+        dialectConfigs.put("opengauss", gaussFamily);
+        dialectConfigs.put("db2", gaussFamily);
+
+        DialectConfig pgFamily = createPostgresConfig();
         dialectConfigs.put("postgresql", pgFamily);
-        dialectConfigs.put("opengauss", pgFamily);
         dialectConfigs.put("highgo", pgFamily);
         dialectConfigs.put("vastbase", pgFamily);
-        dialectConfigs.put("db2", pgFamily);
 
         // Oracle 家族：达梦是仿 Oracle 方言，崖山 YashanDB 也以 Oracle 兼容为主，
         // ROWNUM / SYSDATE / NVL / TO_CHAR / IDENTITY 三库一致，共享配置。
@@ -197,12 +201,6 @@ public class SqlConverter {
         return result;
     }
 
-    /** 一次 DATE_FORMAT 调用；参数里不允许再嵌套括号，嵌套的场合交给下面的字面量判定兜底。 */
-    private static final Pattern DATE_FORMAT_CALL = Pattern.compile(
-            "\\bDATE_FORMAT\\s*\\(([^()]*)\\)",
-            Pattern.CASE_INSENSITIVE
-    );
-
     /** 参数列表末尾的字符串字面量，即 DATE_FORMAT 的格式串。{@code ''} 是 SQL 里的转义单引号。 */
     private static final Pattern TRAILING_FORMAT_LITERAL = Pattern.compile(
             "'((?:[^']|'')*)'\\s*$"
@@ -244,22 +242,93 @@ public class SqlConverter {
 
     /**
      * 把 SQL 里 DATE_FORMAT 调用的格式串翻成 TO_CHAR 的写法，函数名留给通用映射去改。
+     * <p>用括号配对扫描而不是 {@code \(([^()]*)\)} 正则：参数里嵌套函数
+     * （如 {@code DATE_FORMAT(COALESCE(t, NOW()), '%Y-%m-%d')}）时正则整段匹配不上，
+     * 会产出"函数名改成 TO_CHAR、格式串仍是 %Y-%m-%d"的半对半错结果。
      */
     private String convertDateFormatPatterns(String sql) {
-        return replaceOutsideLiterals(sql, DATE_FORMAT_CALL, m -> {
-            String args = m.group(1);
+        return rewriteCallArguments(sql, "DATE_FORMAT", args -> {
             Matcher literal = TRAILING_FORMAT_LITERAL.matcher(args);
             // 第二参不是字面量（变量、MyBatis 占位符、函数调用）时无从下手，原样保留不瞎猜
-            if (!literal.find()) return m.group();
+            if (!literal.find()) return null;
 
             String translated = translateMysqlDatePattern(literal.group(1));
-            if (translated == null || translated.equals(literal.group(1))) return m.group();
+            if (translated == null || translated.equals(literal.group(1))) return null;
 
-            int argsOffset = m.start(1) - m.start();
-            return m.group().substring(0, argsOffset + literal.start())
+            return args.substring(0, literal.start())
                     + "'" + translated + "'"
-                    + m.group().substring(argsOffset + literal.end());
+                    + args.substring(literal.end());
         });
+    }
+
+    /**
+     * 重写函数调用的参数部分，函数名保持不动（后续通用映射负责改名）。
+     * <p>这里的扫描会跳过字符串/引号标识符/注释/MyBatis 占位符，并正确处理参数里的嵌套括号。
+     * {@code rewriter} 返回 {@code null} 表示该调用保持原样。
+     */
+    private String rewriteCallArguments(String sql, String functionName,
+                                        java.util.function.Function<String, String> rewriter) {
+        boolean[] masked = maskLiterals(sql);
+        int n = sql.length();
+        String upper = sql.toUpperCase(Locale.ROOT);
+        String needle = functionName.toUpperCase(Locale.ROOT);
+        StringBuilder out = new StringBuilder(sql.length());
+        int i = 0;
+        int last = 0;
+        boolean changed = false;
+
+        while (i < n) {
+            if (masked[i] || !upper.startsWith(needle, i)) {
+                i++;
+                continue;
+            }
+            int before = i - 1;
+            boolean wordStart = before < 0 || !isWordChar(sql.charAt(before));
+            int afterName = i + needle.length();
+            boolean wordEnd = afterName >= n || !isWordChar(sql.charAt(afterName));
+            int paren = afterName;
+            while (paren < n && Character.isWhitespace(sql.charAt(paren))) paren++;
+            if (!wordStart || !wordEnd || paren >= n || sql.charAt(paren) != '(') {
+                i++;
+                continue;
+            }
+            int close = findMatchingParen(sql, paren, masked);
+            if (close < 0) {
+                i++;
+                continue;
+            }
+
+            String replaced = rewriter.apply(sql.substring(paren + 1, close));
+            if (replaced != null) {
+                out.append(sql, last, paren + 1).append(replaced);
+                last = close;
+                changed = true;
+            }
+            i = close + 1;
+        }
+
+        if (!changed) return sql;
+        out.append(sql, last, n);
+        return out.toString();
+    }
+
+    private static boolean isWordChar(char c) {
+        return Character.isLetterOrDigit(c) || c == '_';
+    }
+
+    /** 从 {@code open} 处的左括号开始找配对的右括号；已标记为字面量/注释的位置整体跳过。 */
+    private static int findMatchingParen(String sql, int open, boolean[] masked) {
+        int depth = 0;
+        for (int i = open; i < sql.length(); i++) {
+            if (masked[i]) continue;
+            char c = sql.charAt(i);
+            if (c == '(') {
+                depth++;
+            } else if (c == ')' && --depth == 0) {
+                return i;
+            }
+        }
+        return -1;
     }
 
     /**
@@ -308,12 +377,6 @@ public class SqlConverter {
         literalRun.setLength(0);
     }
 
-    /** 一次 TO_CHAR 调用。 */
-    private static final Pattern TO_CHAR_CALL = Pattern.compile(
-            "\\bTO_CHAR\\s*\\(([^()]*)\\)",
-            Pattern.CASE_INSENSITIVE
-    );
-
     /**
      * TO_CHAR 格式符 -> MySQL DATE_FORMAT 格式符，即 {@link #MYSQL_DATE_SPECIFIERS} 的逆表。
      * <p>用 List 而不是 Map：必须按长度从长到短依次匹配，否则 {@code HH24} 会先被 {@code HH} 命中、
@@ -342,19 +405,17 @@ public class SqlConverter {
      * 把 SQL 里 TO_CHAR 调用的格式串翻成 DATE_FORMAT 的写法，函数名留给通用映射去改。
      */
     private String convertToCharPatterns(String sql) {
-        return replaceOutsideLiterals(sql, TO_CHAR_CALL, m -> {
-            String args = m.group(1);
+        return rewriteCallArguments(sql, "TO_CHAR", args -> {
             Matcher literal = TRAILING_FORMAT_LITERAL.matcher(args);
             // 单参的 TO_CHAR（纯粹的数字/日期转字符串）没有格式串，交给通用映射只改函数名
-            if (!literal.find()) return m.group();
+            if (!literal.find()) return null;
 
             String translated = translateToCharPattern(literal.group(1));
-            if (translated == null || translated.equals(literal.group(1))) return m.group();
+            if (translated == null || translated.equals(literal.group(1))) return null;
 
-            int argsOffset = m.start(1) - m.start();
-            return m.group().substring(0, argsOffset + literal.start())
+            return args.substring(0, literal.start())
                     + "'" + translated + "'"
-                    + m.group().substring(argsOffset + literal.end());
+                    + args.substring(literal.end());
         });
     }
 
@@ -1020,8 +1081,10 @@ public class SqlConverter {
         // 处理 AUTO_INCREMENT
         String autoIncSyntax = config.syntax.get("auto_increment");
         if (autoIncSyntax != null && !autoIncSyntax.isEmpty()) {
+            // 只改列定义里的 AUTO_INCREMENT；表选项 / ALTER 的 AUTO_INCREMENT=100
+            // 后面紧跟等号，不能被替换成 IDENTITY(1,1)=100 这种畸形 DDL
             Pattern autoIncPattern = Pattern.compile(
-                "\\bAUTO_INCREMENT\\b",
+                "\\bAUTO_INCREMENT\\b(?!\\s*=)",
                 Pattern.CASE_INSENSITIVE
             );
             result = replaceOutsideLiterals(result, autoIncPattern, autoIncSyntax);
@@ -1032,7 +1095,7 @@ public class SqlConverter {
 
     /** 匹配达梦/Oracle 系的 ROWNUM 限行，前面可能挂着 WHERE 或 AND。 */
     private static final Pattern ROWNUM_PATTERN = Pattern.compile(
-            "\\s*\\b(?:WHERE|AND)\\s+ROWNUM\\s*<=?\\s*(\\d+)",
+            "\\s*\\b(?:WHERE|AND)\\s+ROWNUM\\s*(<=|<)\\s*(\\d+)",
             Pattern.CASE_INSENSITIVE
     );
 
@@ -1056,14 +1119,7 @@ public class SqlConverter {
         String result = sql;
 
         if (config.reverseToMysql) {
-            // WHERE ROWNUM <= 10 -> LIMIT 10；连着前面的 WHERE/AND 一起吃掉，
-            // 否则会剩下一个空的 WHERE 或者 "status = 1 AND LIMIT 10" 这种非法语句。
-            result = replaceOutsideLiterals(result, ROWNUM_PATTERN, m -> {
-                boolean startsWithWhere = m.group().trim().regionMatches(true, 0, "WHERE", 0, 5);
-                // 原本是 AND ROWNUM 说明同层已有 WHERE 条件，LIMIT 要挪到句尾才合法，
-                // 这种情况交给人工，不做半对半错的改写
-                return startsWithWhere ? " LIMIT " + m.group(1) : m.group();
-            });
+            result = convertRownumToLimit(result);
             result = replaceOutsideLiterals(result, FETCH_FIRST_PATTERN, m -> "LIMIT " + m.group(1));
             result = replaceOutsideLiterals(result, IDENTITY_PATTERN, "AUTO_INCREMENT");
         }
@@ -1075,72 +1131,153 @@ public class SqlConverter {
         return applyLimitSyntax(result, config.syntax.get("limit"));
     }
 
-    /** 匹配 LIMIT n 或 LIMIT n OFFSET m */
+    /**
+     * ROWNUM -> LIMIT 的保守改写。
+     * <p>只在 ROWNUM 谓词是该层 WHERE 的最后一个条件时改写：后面还挂着 AND/OR 或
+     * ORDER BY 的情况保留原样交给人工，宁可不改也不产出语义错误的 SQL。
+     * {@code ROWNUM < n} 必须输出 {@code LIMIT n-1}，不能当成 {@code <= n}。
+     */
+    private String convertRownumToLimit(String sql) {
+        return replaceOutsideLiterals(sql, ROWNUM_PATTERN, m -> {
+            String rest = sql.substring(m.end()).replaceFirst("^\\s*;?\\s*$", "");
+            if (!rest.isEmpty()) return m.group();
+            long limit = Long.parseLong(m.group(2));
+            if ("<".equals(m.group(1))) {
+                limit = Math.max(0, limit - 1);
+            }
+            return " LIMIT " + limit;
+        });
+    }
+
+    /** 一条顶层 LIMIT 子句：{@code LIMIT n}、{@code LIMIT n OFFSET m} 或 {@code LIMIT m, n}。 */
+    private record LimitClause(int start, int end, String count, String offset) {}
+
+    /** 匹配 LIMIT n、LIMIT n OFFSET m 与 MySQL 的 LIMIT m, n。 */
     private static final Pattern LIMIT_PATTERN = Pattern.compile(
-            "\\bLIMIT\\s+(\\d+)(?:\\s+OFFSET\\s+(\\d+))?",
+            "\\bLIMIT\\s+(\\d+)\\s*(?:,\\s*(\\d+)|OFFSET\\s+(\\d+))?",
             Pattern.CASE_INSENSITIVE
     );
 
+    /** 找括号层级为 0、且不在字面量/注释里的第一条 LIMIT。子查询里的 LIMIT 不归这里管。 */
+    private LimitClause findTopLevelLimit(String sql) {
+        boolean[] masked = maskLiterals(sql);
+        Matcher m = LIMIT_PATTERN.matcher(sql);
+        while (m.find()) {
+            if (masked[m.start()]) continue;
+            int depth = 0;
+            for (int i = 0; i < m.start(); i++) {
+                if (masked[i]) continue;
+                char c = sql.charAt(i);
+                if (c == '(') depth++;
+                else if (c == ')' && depth > 0) depth--;
+            }
+            if (depth != 0) continue;
+
+            String count;
+            String offset;
+            if (m.group(2) != null) {          // LIMIT m, n
+                offset = m.group(1);
+                count = m.group(2);
+            } else {
+                count = m.group(1);
+                offset = m.group(3);           // LIMIT n OFFSET m
+            }
+            return new LimitClause(m.start(), m.end(), count, offset);
+        }
+        return null;
+    }
+
     /**
-     * 把 LIMIT n 替换成目标方言的写法。
-     * <p>
-     * 达梦用的是 {@code WHERE ROWNUM <= n}：如果原句在同一层级上已经有 WHERE 子句，
-     * 直接拼上去会得到 {@code ... WHERE status = 1 WHERE ROWNUM <= 3} 这种双 WHERE 的非法 SQL，
-     * 此时必须改用 {@code AND}。
+     * 把 LIMIT 替换成目标方言的写法。
+     * <p>三种目标写法分别处理：
+     * <ul>
+     *   <li>MySQL 系 {@code LIMIT n}：原句三种写法都合法，原样保留（旧实现会吞掉 OFFSET）；</li>
+     *   <li>Oracle 系 {@code WHERE ROWNUM <= n}：谓词必须在 ORDER BY 之前；带 OFFSET 或
+     *       原句已有 ORDER BY 时整体包一层子查询，否则在原位补谓词（同名 WHERE 时改成 AND）；</li>
+     *   <li>PG/DB2 系 {@code FETCH FIRST n ROWS ONLY}：带 OFFSET 时用标准
+     *       {@code OFFSET m ROWS FETCH NEXT n ROWS ONLY}。</li>
+     * </ul>
      */
     private String applyLimitSyntax(String sql, String limitSyntax) {
         if (limitSyntax == null) return sql;
+        LimitClause limit = findTopLevelLimit(sql);
+        if (limit == null) return sql;
 
-        // 只认字面量/注释之外的第一个 LIMIT
-        boolean[] masked = maskLiterals(sql);
-        Matcher limitMatcher = LIMIT_PATTERN.matcher(sql);
-        boolean found = false;
-        while (limitMatcher.find()) {
-            if (!masked[limitMatcher.start()]) {
-                found = true;
-                break;
+        // MySQL 系：LIMIT n / LIMIT n OFFSET m / LIMIT m, n 都是合法写法
+        if (limitSyntax.regionMatches(true, 0, "LIMIT", 0, 5)) {
+            return sql;
+        }
+
+        boolean rownumStyle = limitSyntax.regionMatches(true, 0, "WHERE", 0, 5);
+        String head = sql.substring(0, limit.start());
+        boolean hasOrderBy = hasTopLevelOrderBy(head);
+
+        if (rownumStyle && (limit.offset() != null || hasOrderBy)) {
+            // ROWNUM 必须出现在 ORDER BY 之前；OFFSET 只能用子查询表达
+            String body = (sql.substring(0, limit.start()) + sql.substring(limit.end())).strip();
+            String terminator = trailingTerminator(sql);
+            if (!terminator.isEmpty() && body.endsWith(";")) {
+                body = body.substring(0, body.length() - 1).stripTrailing();
             }
-        }
-        if (!found) return sql;
-
-        String replacement = limitSyntax.replace("{n}", limitMatcher.group(1));
-
-        // 目标写法本身以 WHERE 开头，且原句同层已有 WHERE ⇒ 换成 AND
-        if (startsWithWhere(replacement)
-                && hasTopLevelWhere(sql.substring(0, limitMatcher.start()))) {
-            replacement = "AND" + replacement.substring("WHERE".length());
+            if (limit.offset() == null) {
+                return "SELECT * FROM (" + body + ") WHERE ROWNUM <= " + limit.count() + terminator;
+            }
+            long upper = Long.parseLong(limit.offset()) + Long.parseLong(limit.count());
+            return "SELECT * FROM (SELECT t.*, ROWNUM AS rn FROM (" + body
+                    + ") t WHERE ROWNUM <= " + upper + ") WHERE rn > " + limit.offset() + terminator;
         }
 
-        return sql.substring(0, limitMatcher.start())
-                + replacement
-                + sql.substring(limitMatcher.end());
+        if (rownumStyle) {
+            String replacement = limitSyntax.replace("{n}", limit.count());
+            // 目标写法本身以 WHERE 开头，且原句同层已有 WHERE ⇒ 换成 AND
+            if (hasTopLevelWhere(head)) {
+                replacement = "AND" + replacement.substring("WHERE".length());
+            }
+            return sql.substring(0, limit.start()) + replacement + sql.substring(limit.end());
+        }
+
+        // FETCH FIRST 系：带 OFFSET 时改用标准 OFFSET ... FETCH NEXT
+        if (limit.offset() != null) {
+            return sql.substring(0, limit.start())
+                    + "OFFSET " + limit.offset() + " ROWS FETCH NEXT " + limit.count() + " ROWS ONLY"
+                    + sql.substring(limit.end());
+        }
+        return sql.substring(0, limit.start())
+                + limitSyntax.replace("{n}", limit.count())
+                + sql.substring(limit.end());
+    }
+
+    /** 语句末尾的分号（如果有），用于整体包一层子查询时把分号留在最外层。 */
+    private static String trailingTerminator(String sql) {
+        int i = sql.length();
+        while (i > 0 && Character.isWhitespace(sql.charAt(i - 1))) i--;
+        return i > 0 && sql.charAt(i - 1) == ';' ? ";" : "";
     }
 
     /**
      * SQL Server 的 LIMIT 改写。
-     * <p>无 OFFSET 时 SQL Server 2012 以前的等价写法是 {@code SELECT TOP n}，要把 TOP
-     * 提到 SELECT 之后；带 OFFSET 时用 2012+ 的 {@code OFFSET m ROWS FETCH NEXT n ROWS ONLY}
-     * （位置与 LIMIT 一致，直接替换），该语法强制要求 ORDER BY，未带时补一个不影响结果的占位。
+     * <p>无 OFFSET 时用 {@code SELECT TOP n}，把 TOP 提到 SELECT 之后；带 OFFSET 时用
+     * {@code OFFSET m ROWS FETCH NEXT n ROWS ONLY}（要求 ORDER BY，未带时补占位）。
+     * <p>非 SELECT 语句（UPDATE/DELETE）没有等价的 TOP 写法，<b>原样保留</b>：
+     * 旧实现会把 LIMIT 静默删掉，把"只改一行"变成全表更新/删除。
      */
     private String convertSqlServerLimit(String sql) {
-        boolean[] masked = maskLiterals(sql);
-        Matcher m = LIMIT_PATTERN.matcher(sql);
-        int start = -1;
-        while (m.find()) {
-            if (!masked[m.start()]) { start = m.start(); break; }
+        LimitClause limit = findTopLevelLimit(sql);
+        if (limit == null) return sql;
+
+        String head = sql.substring(0, limit.start()).stripTrailing();
+        boolean[] masked = maskLiterals(head);
+        if (findKeyword(head, 0, head.length(), "SELECT", masked, true, true) < 0) {
+            return sql;
         }
-        if (start < 0) return sql;
 
-        String n = m.group(1);
-        String offset = m.group(2);
-        String head = sql.substring(0, start).stripTrailing();
-        String tail = sql.substring(m.end());
-
-        if (offset != null) {
+        String tail = sql.substring(limit.end());
+        if (limit.offset() != null) {
             String orderBy = hasTopLevelOrderBy(head) ? "" : " ORDER BY (SELECT NULL)";
-            return head + orderBy + " OFFSET " + offset + " ROWS FETCH NEXT " + n + " ROWS ONLY" + tail;
+            return head + orderBy + " OFFSET " + limit.offset() + " ROWS FETCH NEXT "
+                    + limit.count() + " ROWS ONLY" + tail;
         }
-        return insertSelectTop(head, n) + tail;
+        return insertSelectTop(head, limit.count()) + tail;
     }
 
     /** 在首个顶层 SELECT 之后插入 TOP n。 */
@@ -1254,7 +1391,48 @@ public class SqlConverter {
         );
         config.syntax = Map.of(
             "limit", "FETCH FIRST {n} ROWS ONLY",
-            "auto_increment", "",
+            "auto_increment", "GENERATED BY DEFAULT AS IDENTITY",
+            "comment", "-- {comment}"
+        );
+        return config;
+    }
+
+    /** PostgreSQL 内核库：TEXT/LONGTEXT/MEDIUMTEXT 全部映射为 TEXT（PG 没有 CLOB 类型）。 */
+    private DialectConfig createPostgresConfig() {
+        DialectConfig config = new DialectConfig();
+        config.functions = Map.ofEntries(
+            Map.entry("NOW", "CURRENT_TIMESTAMP"),
+            Map.entry("CONCAT", "CONCAT"),
+            Map.entry("IFNULL", "COALESCE"),
+            Map.entry("DATE_FORMAT", "TO_CHAR"),
+            Map.entry("SUBSTRING", "SUBSTR"),
+            Map.entry("LENGTH", "LENGTH"),
+            Map.entry("TRIM", "TRIM"),
+            Map.entry("UPPER", "UPPER"),
+            Map.entry("LOWER", "LOWER"),
+            Map.entry("REPLACE", "REPLACE"),
+            Map.entry("ROUND", "ROUND"),
+            Map.entry("CEIL", "CEIL"),
+            Map.entry("FLOOR", "FLOOR")
+        );
+        config.types = Map.ofEntries(
+            Map.entry("TEXT", "TEXT"),
+            Map.entry("VARCHAR2", "VARCHAR"),
+            Map.entry("INT", "INTEGER"),
+            Map.entry("BIGINT", "BIGINT"),
+            Map.entry("DECIMAL", "NUMERIC"),
+            Map.entry("DATETIME", "TIMESTAMP"),
+            Map.entry("DATE", "DATE"),
+            Map.entry("TINYINT", "SMALLINT"),
+            Map.entry("MEDIUMINT", "INTEGER"),
+            Map.entry("LONGTEXT", "TEXT"),
+            Map.entry("MEDIUMTEXT", "TEXT"),
+            Map.entry("DOUBLE", "DOUBLE PRECISION"),
+            Map.entry("FLOAT", "REAL")
+        );
+        config.syntax = Map.of(
+            "limit", "FETCH FIRST {n} ROWS ONLY",
+            "auto_increment", "GENERATED BY DEFAULT AS IDENTITY",
             "comment", "-- {comment}"
         );
         return config;
@@ -1334,7 +1512,7 @@ public class SqlConverter {
         );
         config.syntax = Map.of(
             "limit", "FETCH FIRST {n} ROWS ONLY",
-            "auto_increment", "",
+            "auto_increment", "GENERATED BY DEFAULT AS IDENTITY",
             "comment", "-- {comment}"
         );
         return config;

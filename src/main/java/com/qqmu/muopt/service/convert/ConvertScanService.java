@@ -123,8 +123,13 @@ public class ConvertScanService {
     @Value("${app.ai.scan-per-request-timeout-seconds:45}")
     private int aiPerRequestTimeoutSeconds = 45;
 
-    /** 扫描任务执行线程（守护线程）：任务生命周期与 HTTP 连接无关 */
-    private final ExecutorService scanPool = Executors.newCachedThreadPool(r -> {
+    /** AI 阶段的总等待时限（秒）：与扫描优化共用同一配置，超时后未完成的条目保留规则结果 */
+    @Value("${app.ai.scan-timeout-seconds:120}")
+    private int aiTotalTimeoutSeconds = 120;
+
+    /** 扫描任务执行线程（守护线程）：任务生命周期与 HTTP 连接无关。
+     *  固定大小而不是 cached：每次扫描还会自建 AI 线程池，cached 在并发提交时会把线程数放大到不可控。 */
+    private final ExecutorService scanPool = Executors.newFixedThreadPool(4, r -> {
         Thread t = new Thread(r, "convert-scan");
         t.setDaemon(true);
         return t;
@@ -297,6 +302,8 @@ public class ConvertScanService {
             return t;
         });
 
+        long deadline = System.currentTimeMillis()
+                + TimeUnit.SECONDS.toMillis(Math.max(1, aiTotalTimeoutSeconds));
         try {
             List<Future<?>> futures = new ArrayList<>(limit);
             for (int i = 0; i < limit; i++) {
@@ -304,14 +311,22 @@ public class ConvertScanService {
                 futures.add(pool.submit(() -> optimizeItem(item, task)));
             }
             for (Future<?> future : futures) {
+                long remain = deadline - System.currentTimeMillis();
+                if (remain <= 0) {
+                    future.cancel(true);
+                    continue;
+                }
                 try {
-                    future.get();
+                    future.get(remain, TimeUnit.MILLISECONDS);
+                } catch (TimeoutException e) {
+                    // 总时限到：取消剩余子任务，未完成的条目保留规则转换结果
+                    future.cancel(true);
                 } catch (Exception e) {
                     log.debug("AI 优化子任务异常: {}", e.getMessage());
                 }
             }
         } finally {
-            pool.shutdown();
+            pool.shutdownNow();
         }
 
         log.info("任务 {} AI 优化完成：应用 {} 条，失败/拒绝 {} 条，跳过 {} 条",

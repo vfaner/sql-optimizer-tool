@@ -51,6 +51,10 @@ public class AiChatClient {
     @org.springframework.beans.factory.annotation.Value("${app.ai.proxy:}")
     private String configuredProxy;
 
+    /** 按「端点 + 连接超时」复用 HttpClient，避免批量扫描时反复建客户端与 TLS 握手 */
+    private final java.util.concurrent.ConcurrentHashMap<String, HttpClient> httpClients =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
     /** 环境变量代理候选（顺序即优先级） */
     private static final List<String> PROXY_ENVS =
             List.of("HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy");
@@ -133,15 +137,18 @@ public class AiChatClient {
 
         String host = URI.create(endpoint).getHost();
         try {
-            HttpClient.Builder builder = HttpClient.newBuilder()
-                    .connectTimeout(connectTimeout)
-                    // 跨主机重定向会静默丢掉认证头，直接报错让用户配置最终地址
-                    .followRedirects(HttpClient.Redirect.NEVER);
-            ProxySelector proxy = proxySelectorFor(URI.create(endpoint));
-            if (proxy != null) {
-                builder.proxy(proxy);
-            }
-            HttpClient client = builder.build();
+            String clientKey = endpoint + "|" + connectTimeout.toSeconds();
+            HttpClient client = httpClients.computeIfAbsent(clientKey, key -> {
+                HttpClient.Builder builder = HttpClient.newBuilder()
+                        .connectTimeout(connectTimeout)
+                        // 跨主机重定向会静默丢掉认证头，直接报错让用户配置最终地址
+                        .followRedirects(HttpClient.Redirect.NEVER);
+                ProxySelector proxy = proxySelectorFor(URI.create(endpoint));
+                if (proxy != null) {
+                    builder.proxy(proxy);
+                }
+                return builder.build();
+            });
 
             HttpRequest request = toRequest(protocol, endpoint, apiKey, requestTimeout, body);
             HttpResponse<String> response =

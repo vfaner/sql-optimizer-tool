@@ -98,7 +98,7 @@ mvn clean package
 java -jar target/muopt.jar
 ```
 
-访问 <http://localhost:8080>，首次使用请先注册/登录账号。
+访问 <http://localhost:8080>，首次使用用内置账号 **admin / 123456** 登录，登录后请立即在「个人中心」修改密码。
 
 打包产物为单个可执行 fat jar（约 83MB，内置十余种数据库驱动与前端页面），拷到装有 **JDK 17+** 的内网机器即可直接运行，无需 Maven、无需联网：
 

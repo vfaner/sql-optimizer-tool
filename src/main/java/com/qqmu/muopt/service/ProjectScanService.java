@@ -778,9 +778,11 @@ public class ProjectScanService {
     private String buildReplacement(ScanItem item, String optimizedSql) {
         String sql = optimizedSql.trim();
         return switch (item.getSourceType()) {
-            // 注解实参与普通字符串都替换为单条 Java 字符串字面量
+            // 注解实参与普通字符串都替换为单条 Java 字符串字面量。
+            // 换行/制表必须转义：优化后的 SQL 常带多行，裸换行会直接截断字符串字面量
             case "JAVA_STRING", "JAVA_ANNOTATION" ->
-                    "\"" + sql.replace("\\", "\\\\").replace("\"", "\\\"") + "\"";
+                    "\"" + sql.replace("\\", "\\\\").replace("\"", "\\\"")
+                            .replace("\r", "\\r").replace("\n", "\\n").replace("\t", "\\t") + "\"";
             // XML 标签体：含 XML 元字符时用 CDATA 包裹，否则会破坏 XML 结构
             case "MYBATIS_XML" -> needsCdata(sql) ? "<![CDATA[" + sql + "]]>" : sql;
             // 独立 .sql 文件直接替换文本内容
