@@ -34,4 +34,4 @@
 
 ## 许可证
 
-提交的代码将按项目的 [MIT License](LICENSE) 授权。
+提交的代码将按项目的 [Apache License 2.0](LICENSE) 授权。

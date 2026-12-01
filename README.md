@@ -4,13 +4,13 @@
 
 [![Gitee Star](https://gitee.com/super_rgh/muopt/badge/star.svg?theme=dark)](https://gitee.com/super_rgh/muopt/stargazers)
 [![Gitee Fork](https://gitee.com/super_rgh/muopt/badge/fork.svg?theme=dark)](https://gitee.com/super_rgh/muopt/members)
-[![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
+[![License](https://img.shields.io/badge/license-Apache--2.0-green.svg)](LICENSE)
 [![JDK](https://img.shields.io/badge/JDK-17%2B-blue.svg)](https://adoptium.net/)
 [![Version](https://img.shields.io/badge/version-1.1.1-orange.svg)](https://gitee.com/super_rgh/muopt/releases)
 
 > **一个能带进内网的 SQL 优化 + 信创转换瑞士军刀**
 >
-> 智能索引建议 · 执行计划三视图 · 18 种方言转换 · 单 jar / Docker / Kubernetes 部署 · 开源免费（MIT）
+> 智能索引建议 · 执行计划三视图 · 18 种方言转换 · 单 jar / Docker / Kubernetes 部署 · 开源免费（Apache-2.0）
 
 > 🎬 **项目演示视频（Bilibili）**：[内网信创迁移神器！MuOpt 沐优：SQL 智能优化 + 18 种国产数据库方言转换，单个 Jar 包开箱即用！](https://www.bilibili.com/video/BV1vVYm6yEhf)
 >
@@ -325,4 +325,4 @@ muopt/
 
 ## 📄 许可证
 
-本项目基于 [MIT License](LICENSE) 开源。
+本项目基于 [Apache License 2.0](LICENSE) 开源；再分发时请保留版权声明、LICENSE 与 NOTICE。v1.1.1 及更早的发布版本仍按 MIT 许可提供。

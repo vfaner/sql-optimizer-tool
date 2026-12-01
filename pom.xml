@@ -19,6 +19,14 @@
     <name>MuOpt</name>
     <description>沐优 - SQL优化助手：智能索引建议与执行计划分析</description>
 
+    <licenses>
+        <license>
+            <name>Apache License, Version 2.0</name>
+            <url>https://www.apache.org/licenses/LICENSE-2.0</url>
+            <distribution>repo</distribution>
+        </license>
+    </licenses>
+
     <properties>
         <java.version>17</java.version>
         <jsqlparser.version>4.9</jsqlparser.version>
@@ -190,6 +198,33 @@
              打进应用并在关于页展示，release 用 tag 标版本 -->
         <finalName>muopt</finalName>
         <plugins>
+            <!-- Apache-2.0 §4(a)/(d)：许可证与 NOTICE 必须随分发物一起提供，
+                 打进 jar 的 META-INF 后，单 jar 交付即满足要求 -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-resources-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <id>copy-legal</id>
+                        <phase>generate-resources</phase>
+                        <goals>
+                            <goal>copy-resources</goal>
+                        </goals>
+                        <configuration>
+                            <outputDirectory>${project.build.outputDirectory}/META-INF</outputDirectory>
+                            <resources>
+                                <resource>
+                                    <directory>${project.basedir}</directory>
+                                    <includes>
+                                        <include>LICENSE</include>
+                                        <include>NOTICE</include>
+                                    </includes>
+                                </resource>
+                            </resources>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-compiler-plugin</artifactId>

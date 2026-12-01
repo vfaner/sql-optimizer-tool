@@ -4,13 +4,13 @@
 
 [![Gitee Star](https://gitee.com/super_rgh/muopt/badge/star.svg?theme=dark)](https://gitee.com/super_rgh/muopt/stargazers)
 [![Gitee Fork](https://gitee.com/super_rgh/muopt/badge/fork.svg?theme=dark)](https://gitee.com/super_rgh/muopt/members)
-[![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
+[![License](https://img.shields.io/badge/license-Apache--2.0-green.svg)](LICENSE)
 [![JDK](https://img.shields.io/badge/JDK-17%2B-blue.svg)](https://adoptium.net/)
 [![Version](https://img.shields.io/badge/version-1.1.1-orange.svg)](https://gitee.com/super_rgh/muopt/releases)
 
 > **A SQL optimization and cross-dialect conversion Swiss-army knife you can carry behind the firewall**
 >
-> Smart index suggestions · three execution-plan views · 18 dialect conversions · jar / Docker / Kubernetes · open source (MIT)
+> Smart index suggestions · three execution-plan views · 18 dialect conversions · jar / Docker / Kubernetes · open source (Apache-2.0)
 
 > 🎬 **Demo video (Bilibili, Chinese narration)**: [内网信创迁移神器！MuOpt 沐优：SQL 智能优化 + 18 种国产数据库方言转换，单个 Jar 包开箱即用！](https://www.bilibili.com/video/BV1vVYm6yEhf)
 >
@@ -313,4 +313,4 @@ If you find it useful, please give the project a **[Star](https://github.com/vfa
 
 ## 📄 License
 
-This project is licensed under the [MIT License](LICENSE).
+This project is licensed under the [Apache License 2.0](LICENSE). Keep the copyright notice, LICENSE and NOTICE when redistributing. Releases up to v1.1.1 remain under the MIT License.
