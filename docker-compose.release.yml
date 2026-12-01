@@ -1,0 +1,34 @@
+# MuOpt 沐优 · 使用官方镜像的单机部署（不本地构建）
+#
+#   docker compose -f docker-compose.release.yml up -d
+#   浏览器打开 http://localhost:8080
+#
+# 升级：修改下方 image 的版本号（或在 .env 设置 MUOPT_VERSION），再执行
+#   docker compose -f docker-compose.release.yml up -d
+# 命名卷 muopt-data / muopt-logs 会保留，不要 docker compose down -v。
+services:
+  muopt:
+    image: vfaner/muopt:${MUOPT_VERSION:-1.1.1}
+    container_name: muopt
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      TZ: Asia/Shanghai
+      # 生产环境务必替换；已加密的数据源密码 / AI Key 依赖它，上线后不可随意变更，
+      # 否则历史配置将无法解密。
+      APP_CRYPTO_PASSWORD: "${APP_CRYPTO_PASSWORD:-sql-optimizer-default-key-change-me}"
+      APP_CRYPTO_SALT: "${APP_CRYPTO_SALT:-7d2f91a4c6b80e3f}"
+    volumes:
+      - muopt-data:/app/data
+      - muopt-logs:/app/logs
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/login.html"]
+      interval: 30s
+      timeout: 5s
+      start_period: 60s
+      retries: 3
+
+volumes:
+  muopt-data:
+  muopt-logs:

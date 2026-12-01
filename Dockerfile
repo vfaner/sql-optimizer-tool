@@ -10,7 +10,9 @@
 # ══════════════════════════════════════════════════════════════════
 
 # ---------- 构建阶段 ----------
-FROM maven:3.9-eclipse-temurin-17 AS build
+# 构建阶段固定在构建机原生架构上跑（$BUILDPLATFORM），多架构发布时不必在
+# QEMU 模拟的 arm64 里再跑一遍 Maven；jar 是平台无关的字节码，运行阶段才分架构。
+FROM --platform=$BUILDPLATFORM maven:3.9-eclipse-temurin-17 AS build
 WORKDIR /build
 
 COPY pom.xml ./
@@ -18,7 +20,7 @@ COPY src ./src
 
 # --mount=type=cache 让 Maven 本地仓库跨构建复用，源码改动不会重新下载依赖
 RUN --mount=type=cache,target=/root/.m2 \
-    mvn -B -DskipTests clean package
+    mvn -B -Dmaven.test.skip=true clean package
 
 # ---------- 运行阶段 ----------
 FROM eclipse-temurin:17-jre-jammy

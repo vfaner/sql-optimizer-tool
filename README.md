@@ -110,6 +110,17 @@ java -jar muopt.jar --server.port=8080 --server.address=0.0.0.0
 
 ### 方式二：Docker
 
+**官方镜像（Docker Hub / GHCR，amd64 + arm64）：**
+
+```bash
+docker pull vfaner/muopt:1.1.1       # 国内网络不畅时改用 ghcr.io/vfaner/muopt:1.1.1
+docker compose -f docker-compose.release.yml up -d
+```
+
+发布 tag 时由 `.github/workflows/docker-release.yml` 构建双架构镜像；GHCR 包首次推送后需在 Packages 设置里改为 Public 才能匿名拉取。升级请改镜像 tag 后重建容器——**容器内的在线自更新会被拒绝并提示改用 `docker pull`**（应用在容器里是 PID 1，自更新会停掉容器且随重建丢失）。
+
+**本地构建：**
+
 ```bash
 # 在项目根目录构建镜像（多阶段构建，无需本机安装 Maven/JDK）
 docker build -t muopt:1.1.1 .

@@ -37,7 +37,9 @@ import java.util.regex.Pattern;
  *   <li>仓库坐标在服务端写死，不接受客户端传入的 owner/repo，防止指向攻击者仓库；</li>
  *   <li>下载后必须用 release 附带的 {@code .sha256} 校验哈希，防 release 资产被投毒；</li>
  *   <li>仅当 Host 为回环地址时允许执行（见 {@link #isLocalhostHost}），配合调用方检查，
- *       阻断 DNS rebinding 一类的跨域冒用。</li>
+ *       阻断 DNS rebinding 一类的跨域冒用；</li>
+ *   <li>容器内禁用：应用在容器里是 PID 1，退出时容器会立刻终止全部进程，重启脚本
+ *       来不及替换 jar；容器部署应改为拉取新镜像并重建容器。</li>
  * </ul>
  */
 @Slf4j
@@ -139,6 +141,11 @@ public class UpdateService {
      * @return 说明文本，供前端展示
      */
     public String applyUpdate(String targetVersion) {
+        // 容器里 PID 1 一退出容器就停止，重启脚本会被一起杀掉，更新只会把服务停掉
+        if (isRunningInContainer()) {
+            throw new IllegalStateException("当前运行在容器内，自动更新会随容器重建丢失（且可能导致服务停止）。"
+                    + "请执行 docker pull vfaner/muopt:<版本> 后重建容器（docker compose up -d）");
+        }
         File jar = locateRunningJar();
         if (jar == null) {
             throw new IllegalStateException("当前不是以可执行 jar 方式运行（如 IDEA / mvn spring-boot:run），"
@@ -354,6 +361,45 @@ public class UpdateService {
             h = h.substring(0, colon);
         }
         return h.equals("127.0.0.1") || h.equals("localhost");
+    }
+
+    /**
+     * 判断是否运行在容器内。抽成纯函数便于测试；真实探测见 {@link #isRunningInContainer()}。
+     *
+     * @param dockerMarker    {@code /.dockerenv} 是否存在（Docker 默认会创建）
+     * @param containerMarker {@code /run/.containerenv} 是否存在（Podman）
+     * @param cgroup          {@code /proc/1/cgroup} 内容，cgroup v1 下能看出 docker/kubepods
+     * @param k8sServiceHost  环境变量 {@code KUBERNETES_SERVICE_HOST}
+     */
+    static boolean isContainerEnv(boolean dockerMarker, boolean containerMarker,
+                                  String cgroup, String k8sServiceHost) {
+        if (dockerMarker || containerMarker) {
+            return true;
+        }
+        if (k8sServiceHost != null && !k8sServiceHost.isBlank()) {
+            return true;
+        }
+        if (cgroup == null) {
+            return false;
+        }
+        String s = cgroup.toLowerCase(Locale.ROOT);
+        return s.contains("docker") || s.contains("kubepods")
+                || s.contains("containerd") || s.contains("libpod");
+    }
+
+    /** 真实环境探测：容器内自动更新只会把容器停掉，必须提前拦截。 */
+    static boolean isRunningInContainer() {
+        String cgroup = null;
+        try {
+            cgroup = Files.readString(Path.of("/proc/1/cgroup"));
+        } catch (Exception ignored) {
+            // 非 Linux 或不可读（macOS 开发机），只能依赖 marker 与环境变量
+        }
+        return isContainerEnv(
+                Files.exists(Path.of("/.dockerenv")),
+                Files.exists(Path.of("/run/.containerenv")),
+                cgroup,
+                System.getenv("KUBERNETES_SERVICE_HOST"));
     }
 
     /** 写平台重启脚本并 detached 启动；随后当前进程退出，脚本接管覆盖 + 重启 */

@@ -103,6 +103,29 @@ class UpdateServiceSecurityTest {
         assertFalse(UpdateService.isLocalhostHost(""));
     }
 
+    @Test
+    void containerMarkersMeanContainer() {
+        assertTrue(UpdateService.isContainerEnv(true, false, null, null));
+        assertTrue(UpdateService.isContainerEnv(false, true, null, null));
+        assertTrue(UpdateService.isContainerEnv(false, false, null, "10.96.0.1"));
+    }
+
+    @Test
+    void cgroupMarkersMeanContainer() {
+        assertTrue(UpdateService.isContainerEnv(false, false,
+                "12:memory:/docker/3f8a9c\n11:cpu:/docker/3f8a9c", null));
+        assertTrue(UpdateService.isContainerEnv(false, false, "0::/kubepods/burstable/pod123", null));
+        assertTrue(UpdateService.isContainerEnv(false, false, "0::/system.slice/containerd.service", null));
+        assertTrue(UpdateService.isContainerEnv(false, false, "0::/libpod-abc", null));
+    }
+
+    @Test
+    void bareMetalIsNotContainer() {
+        assertFalse(UpdateService.isContainerEnv(false, false, null, null));
+        assertFalse(UpdateService.isContainerEnv(false, false, "0::/system.slice/sshd.service", null));
+        assertFalse(UpdateService.isContainerEnv(false, false, "0::/user.slice/user-501.slice", " "));
+    }
+
     private void serve(String path, byte[] body) {
         server.createContext(path, ex -> {
             ex.sendResponseHeaders(200, body.length);
